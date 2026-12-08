@@ -7,7 +7,7 @@ import { werkbladUitTelling } from "@/lib/ikea-planner/klantweergave";
 import { verstuurAdsConversieDirect } from "@/lib/ads-conversies-job";
 import { leesIntakeVelden } from "@/lib/intake/server";
 import { laadTarieven } from "@/lib/tarieven";
-import { berekenPrijsUitTelling, valideerTelling } from "@/lib/rekenen";
+import { berekenPrijsUitTelling, metMargeDagen, valideerTelling } from "@/lib/rekenen";
 import { binnenPrijsgebied, linkGetoond, linkPrijzen, naarKolommen, prijsTonenBijLink, prijsbronUitTarieven } from "@/lib/prijs-weergave";
 import {
   bestandenUit,
@@ -65,10 +65,11 @@ async function getoondePrijs(telling: unknown, pakket: "compleet" | "montageklaa
   const v = valideerTelling(telling);
   if (!v.ok) return null;
   const werkblad = werkbladUitTelling(v.telling) ?? "geen";
-  if (!prijsTonenBijLink(v.telling, werkblad).ok) return null;
+  const tonen = prijsTonenBijLink(v.telling, werkblad);
+  if (!tonen.ok) return null;
   try {
     const { id, tarieven } = await laadTarieven(null);
-    return linkGetoond(linkPrijzen(prijsbronUitTarieven(id, tarieven), berekenPrijsUitTelling(v.telling, tarieven), werkblad, true), pakket, demontage);
+    return linkGetoond(linkPrijzen(prijsbronUitTarieven(id, tarieven), metMargeDagen(berekenPrijsUitTelling(v.telling, tarieven), tonen.extraDagen, tarieven), werkblad, true), pakket, demontage);
   } catch (e) {
     console.error("[offerte-link] getoonde prijs bepalen mislukt:", e);
     return null;

@@ -222,6 +222,31 @@ export function offerteDagen(echteDagen: number, buffer: number, minimum: number
  * offertedagen (buffer, afronding) → prijs, afgerond op een bedrag eindigend op
  * 25/75/95. Montageklaar = Compleet − een vast aantal dagen.
  */
+function pakketVoorDagen(dagen: number, b: Tarieven["basis"]): PakketPrijs {
+  const incl = pakketPrijsIncl(dagen, b);
+  const excl = naarCenten(incl / (1 + b.btw));
+  return { dagen, excl, btw: naarCenten(incl - excl), incl };
+}
+
+/**
+ * Dezelfde prijs met extra offertedagen bovenop beide pakketten (dagenmodel).
+ * Voor de site: bij twijfel over het ontwerp liever hoger tonen dan geen prijs,
+ * zodat de offerte daarna alleen kan meevallen. extraDagen 0 geeft de prijs ongewijzigd terug.
+ */
+export function metMargeDagen(p: PrijsResultaat, extraDagen: number, tar: Tarieven): PrijsResultaat {
+  if (extraDagen <= 0 || tar.basis.vaste_minuten === undefined) return p;
+  const b = tar.basis;
+  const compleet = pakketVoorDagen(p.compleet.dagen + extraDagen, b);
+  const montageklaar = pakketVoorDagen(p.montageklaar.dagen + extraDagen, b);
+  return {
+    ...p,
+    compleet,
+    montageklaar,
+    besparing_incl: naarCenten(compleet.incl - montageklaar.incl),
+    aannames: [...p.aannames, `Marge: +${String(extraDagen).replace(".", ",")} dag(en) bovenop het dagenmodel (twijfel in het ontwerp)`],
+  };
+}
+
 function berekenDagenmodel(t: KeukenTelling, tar: Tarieven): PrijsResultaat {
   const b = tar.basis;
   const minPerDag = b.effectieve_uren_dag * 60;
@@ -229,13 +254,8 @@ function berekenDagenmodel(t: KeukenTelling, tar: Tarieven): PrijsResultaat {
   const dagenCompleet = offerteDagen(totaal / minPerDag, b.buffer_dagen ?? 0, b.minimum_dagen ?? 0);
   const verschil = b.montageklaar_min_dagen ?? 1;
 
-  const pakket = (dagen: number): PakketPrijs => {
-    const incl = pakketPrijsIncl(dagen, b);
-    const excl = naarCenten(incl / (1 + b.btw));
-    return { dagen, excl, btw: naarCenten(incl - excl), incl };
-  };
-  const compleet = pakket(dagenCompleet);
-  const montageklaar = pakket(dagenCompleet - verschil);
+  const compleet = pakketVoorDagen(dagenCompleet, b);
+  const montageklaar = pakketVoorDagen(dagenCompleet - verschil, b);
   const sloop = tar.toeslagen?.sloop_incl;
   return {
     totaal_minuten: totaal,

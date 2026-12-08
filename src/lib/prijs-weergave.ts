@@ -205,23 +205,33 @@ export interface LinkPrijzen {
 }
 
 /**
- * Mag de klant bij deze link-lezing direct een vaste prijs zien? Alleen bij een
- * "schoon" ontwerp: alles herkend, geen overgeslagen of ontbrekende artikelen,
- * geen eiland (aansluitingen in de vloer, extra werk), geen bestelfout en geen
- * werkblad waarvan de toeslag niet in de prijs zit. Anders: prijs volgt binnen
- * 24 uur. Ijkpunt: van 30 link-offertes (okt–dec 2026) vielen de offertes boven
- * het dagenmodel op één na allemaal onder een van deze uitzonderingen.
+ * Mag de klant bij deze link-lezing direct een vaste prijs zien, en met hoeveel
+ * marge? Uitgangspunt (Ilja, dec 2026): bij twijfel liever hoger tonen dan geen
+ * prijs, want dan valt de offerte alleen maar mee.
+ * - Geen prijs: vertrouwen niet hoog, artikelen zonder productgegevens (de lezing
+ *   is onvolledig), of een houten/overig werkblad (maatwerk).
+ * - +1 dag: niet-herkende artikelen, overgeslagen ongeprijsde regels of een
+ *   mogelijke bestelfout (er kan meer werk in zitten dan geteld).
+ * - +1 dag: een eiland (aansluitingen in de vloer, verankeren).
+ * Ijkpunt: met deze marges kwam de getoonde prijs bij 30 link-offertes
+ * (okt–dec 2026) op één na nooit onder Ilja's eigen offerte (dat ene geval: € 30).
  */
-export function prijsTonenBijLink(t: KeukenTelling, werkblad: WerkbladSoort): { ok: boolean; reden?: string } {
-  if (t.vertrouwen !== "hoog") return { ok: false, reden: `vertrouwen ${t.vertrouwen}` };
-  if (t.overgeslagen?.length) return { ok: false, reden: "ongeprijsde regels overgeslagen" };
-  if (t.eiland > 0) return { ok: false, reden: "eiland" };
-  if (werkblad === "hout" || werkblad === "overig") return { ok: false, reden: `werkblad ${werkblad}` };
+export function prijsTonenBijLink(t: KeukenTelling, werkblad: WerkbladSoort): { ok: boolean; extraDagen: number; redenen: string[] } {
   const a = t.aannames.join("\n");
-  if (/^Niet herkend/m.test(a)) return { ok: false, reden: "niet-herkende artikelen" };
-  if (/^Geen productgegevens/m.test(a)) return { ok: false, reden: "artikelen zonder productgegevens" };
-  if (/te veel besteld/.test(a)) return { ok: false, reden: "mogelijke bestelfout" };
-  return { ok: true };
+  if (t.vertrouwen !== "hoog") return { ok: false, extraDagen: 0, redenen: [`vertrouwen ${t.vertrouwen}`] };
+  if (/^Geen productgegevens/m.test(a)) return { ok: false, extraDagen: 0, redenen: ["artikelen zonder productgegevens"] };
+  if (werkblad === "hout" || werkblad === "overig") return { ok: false, extraDagen: 0, redenen: [`werkblad ${werkblad}`] };
+  const redenen: string[] = [];
+  let extraDagen = 0;
+  if (t.overgeslagen?.length || /^Niet herkend/m.test(a) || /te veel besteld/.test(a)) {
+    extraDagen += 1;
+    redenen.push("twijfel in de bestellijst");
+  }
+  if (t.eiland > 0) {
+    extraDagen += 1;
+    redenen.push("eiland");
+  }
+  return { ok: true, extraDagen, redenen };
 }
 
 /**

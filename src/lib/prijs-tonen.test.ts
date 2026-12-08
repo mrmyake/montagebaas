@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TARIEVEN_DAGENMODEL, TARIEVEN_DAGENMODEL_610 } from "./__fixtures__/tarieven-dagenmodel.ts";
-import { berekenPrijsUitTelling, pakketPrijsIncl, type KeukenTelling } from "./rekenen.ts";
+import { berekenPrijsUitTelling, metMargeDagen, pakketPrijsIncl, type KeukenTelling } from "./rekenen.ts";
 import { binnenPrijsgebied, prijsbronUitTarieven, prijsTonenBijLink } from "./prijs-weergave.ts";
 
 test("pakketPrijsIncl: € 610 per dag, 4 dagen afgetopt op € 2.975", () => {
@@ -44,22 +44,37 @@ test("prijsbron met € 610: Montageklaar-banden volgen het plafond", () => {
   assert.deepEqual(bron.montageklaarBanden["8-14"], { laag: 1575, hoog: 2275 });
 });
 
-test("prijsTonenBijLink: schoon ontwerp mag", () => {
-  assert.deepEqual(prijsTonenBijLink(telling(), "maatwerk_laminaat"), { ok: true });
-  assert.equal(prijsTonenBijLink(telling(), "steen").ok, true);
+test("prijsTonenBijLink: schoon ontwerp, prijs zonder marge", () => {
+  assert.deepEqual(prijsTonenBijLink(telling(), "maatwerk_laminaat"), { ok: true, extraDagen: 0, redenen: [] });
+  assert.equal(prijsTonenBijLink(telling(), "steen").extraDagen, 0);
   assert.equal(prijsTonenBijLink(telling(), "laminaat_op_locatie").ok, true);
 });
 
-test("prijsTonenBijLink: uitzonderingen niet", () => {
-  const niet = (t: KeukenTelling, w: Parameters<typeof prijsTonenBijLink>[1] = "geen") => prijsTonenBijLink(t, w).ok;
-  assert.equal(niet(telling({ vertrouwen: "gemiddeld" })), false);
-  assert.equal(niet(telling({ eiland: 1 })), false);
-  assert.equal(niet(telling({ overgeslagen: [{ dbID: "EXT-1", reden: "ongeprijsd maatwerk" }] })), false);
-  assert.equal(niet(telling({ aannames: ["Niet herkend, controleren: messenrek (804.332.07)"] })), false);
-  assert.equal(niet(telling({ aannames: ["Geen productgegevens voor 85 artikel(en) (…): niet meegeteld"] })), false);
-  assert.equal(niet(telling({ aannames: ["Verankeringsframe voor kookeiland besteld, maar geen eiland in het ontwerp: te veel besteld?"] })), false);
-  assert.equal(niet(telling(), "hout"), false);
-  assert.equal(niet(telling(), "overig"), false);
+test("prijsTonenBijLink: twijfel en eiland geven elk +1 dag", () => {
+  const marge = (t: KeukenTelling) => prijsTonenBijLink(t, "geen").extraDagen;
+  assert.equal(marge(telling({ aannames: ["Niet herkend, controleren: messenrek (804.332.07)"] })), 1);
+  assert.equal(marge(telling({ overgeslagen: [{ dbID: "EXT-1", reden: "ongeprijsd maatwerk" }] })), 1);
+  assert.equal(marge(telling({ aannames: ["Verankeringsframe voor kookeiland besteld, maar geen eiland in het ontwerp: te veel besteld?"] })), 1);
+  assert.equal(marge(telling({ eiland: 1 })), 1);
+  assert.equal(marge(telling({ eiland: 1, aannames: ["Niet herkend, controleren: led-spot (105.286.28)"] })), 2);
+});
+
+test("prijsTonenBijLink: geen prijs bij onvolledige lezing of maatwerkblad", () => {
+  const ok = (t: KeukenTelling, w: Parameters<typeof prijsTonenBijLink>[1] = "geen") => prijsTonenBijLink(t, w).ok;
+  assert.equal(ok(telling({ vertrouwen: "gemiddeld" })), false);
+  assert.equal(ok(telling({ aannames: ["Geen productgegevens voor 85 artikel(en) (…): niet meegeteld"] })), false);
+  assert.equal(ok(telling(), "hout"), false);
+  assert.equal(ok(telling(), "overig"), false);
+});
+
+test("metMargeDagen: 4 dagen + 1 = 5 dagen, Montageklaar schuift mee", () => {
+  const p = metMargeDagen(berekenPrijsUitTelling(telling(), TARIEVEN_DAGENMODEL_610), 1, TARIEVEN_DAGENMODEL_610);
+  assert.equal(p.compleet.dagen, 5);
+  assert.equal(p.compleet.incl, 3775);
+  assert.equal(p.montageklaar.incl, 2975);
+  assert.match(p.aannames.at(-1)!, /^Marge: \+1 dag/);
+  const zonder = berekenPrijsUitTelling(telling(), TARIEVEN_DAGENMODEL_610);
+  assert.equal(metMargeDagen(zonder, 0, TARIEVEN_DAGENMODEL_610), zonder);
 });
 
 test("binnenPrijsgebied: Gooi, Utrecht, Amsterdam ja; Den Haag, Eindhoven nee; leeg telt als binnen", () => {
