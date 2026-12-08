@@ -10,7 +10,7 @@ import { leesOntwerp, type GelezenOntwerp } from "@/lib/ikea-planner/lees";
 import { PlannerFout, naarPlannerFout, type PlannerFoutCategorie } from "@/lib/ikea-planner/fouten";
 import { klantweergave } from "@/lib/ikea-planner/klantweergave";
 import { TOON_PRIJS_BIJ_LINK } from "@/lib/ikea-planner/verwerker";
-import { linkPrijzen, prijsbronUitTarieven, type LinkPrijzen } from "@/lib/prijs-weergave";
+import { linkPrijzen, prijsTonenBijLink, prijsbronUitTarieven, type LinkPrijzen } from "@/lib/prijs-weergave";
 import type { PlannerSnapshotInsert } from "@/lib/db.types";
 
 /**
@@ -118,7 +118,8 @@ export async function POST(req: Request) {
   // Schakel 2 alleen als er een bedrag getoond mag worden.
   let prijzen: LinkPrijzen | null = null;
   let tarievenId: string | null = null;
-  if (gelezen && TOON_PRIJS_BIJ_LINK) {
+  // Alleen bij een schoon ontwerp (prijsTonenBijLink); anders "prijs volgt binnen 24 uur".
+  if (gelezen && TOON_PRIJS_BIJ_LINK && prijsTonenBijLink(gelezen.resultaat.telling, gelezen.resultaat.werkblad).ok) {
     try {
       const { id, tarieven } = await laadTarieven(null);
       tarievenId = id;

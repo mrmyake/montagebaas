@@ -22,11 +22,14 @@ import { leesOntwerp, type GelezenOntwerp } from "./lees.ts";
  */
 
 /**
- * Prijs aan de klant tonen bij een link? Uit tot het dagenmodel herzien is
- * (spike-RAPPORT §4b: €320–700 afwijking van verstuurde offertes). Aanzetten
- * vraagt ook een redirect naar /bedankt?a=<id> in TekeningUpload.tsx.
+ * Prijs aan de klant tonen bij een link? Aan sinds december 2026: van 30
+ * link-offertes (okt–dec) kwam het dagenmodel bij 17 exact uit, en de offertes
+ * erboven hadden op één na een uitzondering die prijsTonenBijLink (prijs-weergave.ts)
+ * nu afvangt. Per lezing beslist die check plus het postcodegebied of er
+ * daadwerkelijk een bedrag staat. Geldt alleen voor de nieuwe intake (Intake.tsx);
+ * de oude TekeningUpload toont geen link-prijs.
  */
-export const TOON_PRIJS_BIJ_LINK = false;
+export const TOON_PRIJS_BIJ_LINK = true;
 
 // Resend limiteert een mail (incl. bijlagen) op 40 MB; zelfde grens als tekening-verwerker.
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;

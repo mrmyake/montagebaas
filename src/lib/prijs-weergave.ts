@@ -14,7 +14,7 @@
  * PUUR en client-veilig: geen DB, geen netwerk, geen server-only imports.
  */
 
-import { rondPrijsAf, type PrijsResultaat, type Tarieven } from "./rekenen.ts";
+import { pakketPrijsIncl, type KeukenTelling, type PrijsResultaat, type Tarieven } from "./rekenen.ts";
 
 export type Grootte = "<8" | "8-14" | "15+";
 export type Opstelling = "recht" | "hoek" | "eiland";
@@ -57,9 +57,8 @@ export function prijsbronUitTarieven(id: string, tar: Tarieven): Prijsbron {
   if (!banden || sloop === undefined || zagen === undefined || minDagen === undefined) {
     throw new Error(`Tarievenrij ${id} mist indicatiebanden, toeslagen of basis.montageklaar_min_dagen`);
   }
-  const eindes = b.prijs_eindigt_op ?? [25, 75, 95];
-  // Zelfde formule als het dagenmodel in rekenen.ts: (dagen × dagtarief + voorrij) × (1 + btw), afgerond.
-  const pakketVoorDagen = (dagen: number) => rondPrijsAf((dagen * b.dagtarief_excl + b.voorrij_excl) * (1 + b.btw), eindes);
+  // Zelfde formule als het dagenmodel in rekenen.ts, inclusief prijsplafond.
+  const pakketVoorDagen = (dagen: number) => pakketPrijsIncl(dagen, b);
 
   const per = <T,>(f: (g: Grootte) => T) => Object.fromEntries(GROOTTES.map((g) => [g, f(g)])) as Record<Grootte, T>;
   return {
@@ -203,6 +202,41 @@ export interface LinkPrijzen {
   montageklaar: number;
   werkbladZagen: number; // 0 als het werkblad voorgezaagd is of er geen is
   demontage: number;
+}
+
+/**
+ * Mag de klant bij deze link-lezing direct een vaste prijs zien? Alleen bij een
+ * "schoon" ontwerp: alles herkend, geen overgeslagen of ontbrekende artikelen,
+ * geen eiland (aansluitingen in de vloer, extra werk), geen bestelfout en geen
+ * werkblad waarvan de toeslag niet in de prijs zit. Anders: prijs volgt binnen
+ * 24 uur. Ijkpunt: van 30 link-offertes (okt–dec 2026) vielen de offertes boven
+ * het dagenmodel op één na allemaal onder een van deze uitzonderingen.
+ */
+export function prijsTonenBijLink(t: KeukenTelling, werkblad: WerkbladSoort): { ok: boolean; reden?: string } {
+  if (t.vertrouwen !== "hoog") return { ok: false, reden: `vertrouwen ${t.vertrouwen}` };
+  if (t.overgeslagen?.length) return { ok: false, reden: "ongeprijsde regels overgeslagen" };
+  if (t.eiland > 0) return { ok: false, reden: "eiland" };
+  if (werkblad === "hout" || werkblad === "overig") return { ok: false, reden: `werkblad ${werkblad}` };
+  const a = t.aannames.join("\n");
+  if (/^Niet herkend/m.test(a)) return { ok: false, reden: "niet-herkende artikelen" };
+  if (/^Geen productgegevens/m.test(a)) return { ok: false, reden: "artikelen zonder productgegevens" };
+  if (/te veel besteld/.test(a)) return { ok: false, reden: "mogelijke bestelfout" };
+  return { ok: true };
+}
+
+/**
+ * Postcodegebied (eerste twee cijfers) waarbinnen de link-prijs direct getoond
+ * wordt: ongeveer 50 km rond Loosdrecht (Amsterdam, Zaanstreek, Haarlem en
+ * Haarlemmermeer, het Gooi, Almere, Utrecht en omgeving, Amersfoort). Verder
+ * weg werkt Ilja tot ~75 km, maar dan volgt de prijs binnen 24 uur.
+ */
+export const PRIJSGEBIED_PC2 = ["10", "11", "12", "13", "14", "15", "20", "21", "34", "35", "36", "37", "38"] as const;
+
+/** Lege of onvolledige postcode telt als binnen: de klant ziet de prijs al vóór de postcodestap. */
+export function binnenPrijsgebied(postcode: string): boolean {
+  const pc = postcode.trim();
+  if (!/^\d{4}\s?[a-zA-Z]{2}$/.test(pc)) return true;
+  return (PRIJSGEBIED_PC2 as readonly string[]).includes(pc.slice(0, 2));
 }
 
 /**

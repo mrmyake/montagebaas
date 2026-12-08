@@ -8,7 +8,7 @@ import { verstuurAdsConversieDirect } from "@/lib/ads-conversies-job";
 import { leesIntakeVelden } from "@/lib/intake/server";
 import { laadTarieven } from "@/lib/tarieven";
 import { berekenPrijsUitTelling, valideerTelling } from "@/lib/rekenen";
-import { linkGetoond, linkPrijzen, naarKolommen, prijsbronUitTarieven } from "@/lib/prijs-weergave";
+import { binnenPrijsgebied, linkGetoond, linkPrijzen, naarKolommen, prijsTonenBijLink, prijsbronUitTarieven } from "@/lib/prijs-weergave";
 import {
   bestandenUit,
   bewaarBestanden,
@@ -55,14 +55,19 @@ async function koppelSnapshot(
   return data?.telling ?? null;
 }
 
-/** De vaste prijs die de klant zag, opnieuw uit de gekoppelde telling; null als er geen bedrag getoond werd. */
-async function getoondePrijs(telling: unknown, pakket: "compleet" | "montageklaar" | undefined, demontage: boolean) {
-  if (!TOON_PRIJS_BIJ_LINK || !pakket || !telling) return null;
+/**
+ * De vaste prijs die de klant zag, opnieuw uit de gekoppelde telling; null als er
+ * geen bedrag getoond werd. Zelfde regels als de intake: schoon ontwerp
+ * (prijsTonenBijLink) en een postcode binnen het prijsgebied.
+ */
+async function getoondePrijs(telling: unknown, pakket: "compleet" | "montageklaar" | undefined, demontage: boolean, postcode: string) {
+  if (!TOON_PRIJS_BIJ_LINK || !pakket || !telling || !binnenPrijsgebied(postcode)) return null;
   const v = valideerTelling(telling);
   if (!v.ok) return null;
+  const werkblad = werkbladUitTelling(v.telling) ?? "geen";
+  if (!prijsTonenBijLink(v.telling, werkblad).ok) return null;
   try {
     const { id, tarieven } = await laadTarieven(null);
-    const werkblad = werkbladUitTelling(v.telling) ?? "geen";
     return linkGetoond(linkPrijzen(prijsbronUitTarieven(id, tarieven), berekenPrijsUitTelling(v.telling, tarieven), werkblad, true), pakket, demontage);
   } catch (e) {
     console.error("[offerte-link] getoonde prijs bepalen mislukt:", e);
@@ -134,7 +139,7 @@ export async function POST(req: Request) {
   const leesToken = ((form.get("lees_token") as string | null) ?? "").trim();
   if (leesToken) {
     const telling = await koppelSnapshot(db, leesToken, link.uuid, id);
-    const getoond = await getoondePrijs(telling, intake.pakket_gekozen ?? undefined, intake.demontage_gekozen === true);
+    const getoond = await getoondePrijs(telling, intake.pakket_gekozen ?? undefined, intake.demontage_gekozen === true, intake.postcode ?? "");
     if (getoond) {
       const { error } = await db.from("aanvragen").update(naarKolommen(getoond)).eq("id", id);
       if (error) console.error(`[offerte-link] prijs_getoond opslaan mislukt (${id}):`, error.message);

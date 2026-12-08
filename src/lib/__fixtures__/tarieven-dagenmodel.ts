@@ -28,3 +28,15 @@ export const TARIEVEN_DAGENMODEL: Tarieven = {
     groot: { kasten: "15+", laag: 2775, hoog: 3475, laag_dagen: 4, hoog_dagen: 5 },
   },
 };
+
+// Gelijk aan 'Dagenmodel 2026-12' (0021_tarieven_dagtarief_610.sql): dagtarief € 610,
+// 4 dagen afgetopt op € 2.975.
+export const TARIEVEN_DAGENMODEL_610: Tarieven = {
+  ...TARIEVEN_DAGENMODEL,
+  basis: { ...TARIEVEN_DAGENMODEL.basis, dagtarief_excl: 610, prijs_plafond: { "4": 2975 } },
+  indicatiebanden: {
+    klein: { kasten: "<8", laag: 1925, hoog: 2675, laag_dagen: 2.5, hoog_dagen: 3.5 },
+    gemiddeld: { kasten: "8-14", laag: 2275, hoog: 2975, laag_dagen: 3, hoog_dagen: 4 },
+    groot: { kasten: "15+", laag: 2975, hoog: 3775, laag_dagen: 4, hoog_dagen: 5 },
+  },
+};
