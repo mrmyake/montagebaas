@@ -10,6 +10,7 @@ import {
   type LeadBron,
 } from "@/lib/db.types";
 import { LeadRowForm } from "./LeadRowForm";
+import { LEAD_STATUS_LABELS as STATUS_LABELS } from "@/lib/lead-labels";
 
 export const metadata = { title: "Leads — Montagebaas admin" };
 // searchParams maakt deze pagina al dynamisch; expliciet voor de duidelijkheid
@@ -18,18 +19,6 @@ export const dynamic = "force-dynamic";
 
 // Statussen waarin een lead is afgehandeld — stilte hierop hoeft niet opgevolgd te worden.
 const AFGEHANDELDE_STATUSSEN: LeadStatus[] = ["gewonnen", "uitgevoerd", "verloren", "geen_reactie", "niet_passend"];
-
-const STATUS_LABELS: Record<LeadStatus, string> = {
-  nieuw: "Nieuw",
-  contact_gelegd: "Contact gelegd",
-  offerte_verstuurd: "Offerte verstuurd",
-  wacht_op_klant: "Wacht op klant",
-  gewonnen: "Gewonnen",
-  uitgevoerd: "Uitgevoerd",
-  verloren: "Verloren",
-  geen_reactie: "Geen reactie",
-  niet_passend: "Niet passend",
-};
 
 const BRON_LABELS: Record<LeadBron, string> = {
   website: "Website",
@@ -194,6 +183,11 @@ export default async function AdminLeadsPage({
                       <div className="text-xs text-[var(--color-muted)]">
                         {row.email} · {row.telefoon}
                       </div>
+                      {row.planner_status === "ok" && (
+                        <Link href={`/admin/keukens?aanvraag=${row.id}`} className="text-xs text-[var(--color-accent)] underline">
+                          Keuken bekijken
+                        </Link>
+                      )}
                     </td>
                     <td className="py-2 pr-3 whitespace-nowrap">{formatteerDatum(row.created_at)}</td>
                     <td className="py-2 pr-3">{BRON_LABELS[row.bron]}</td>

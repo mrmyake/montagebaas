@@ -114,6 +114,21 @@ export interface PlannerSnapshotInsert {
   tarieven_id?: string | null;
 }
 
+// Spiegelt montagebaas.planner_plattegronden (0021): de plattegrond per ontwerp
+// voor /admin/keukens. Onveranderlijk: alleen insert; de nieuwste rij per ontwerp telt.
+export interface PlannerPlattegrondInsert {
+  ontwerp_uuid: string;
+  status: "ok" | "fout";
+  fout_detail?: string | null;
+  bestand_gewijzigd_op?: string | null;
+  plattegrond?: unknown; // PlattegrondData (src/lib/ikea-planner/plattegrond.ts)
+}
+
+export interface PlannerPlattegrondRow extends Required<PlannerPlattegrondInsert> {
+  id: number;
+  opgehaald_op: string;
+}
+
 export type LeadStatus =
   | "nieuw"
   | "contact_gelegd"

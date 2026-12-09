@@ -3,7 +3,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { haalOntwerp, haalProductenRuw, parseIkeaTijd, vergeetToken } from "./client.ts";
+import { haalOntwerp, haalProductenRuw, haalProjectbestand, parseIkeaTijd, vergeetToken } from "./client.ts";
 import { PlannerFout } from "./fouten.ts";
 
 const UUID = "36FDA15A-7C94-436F-ABEA-0C4BEB046ED6";
@@ -153,4 +153,29 @@ test("haalProductenRuw: batches van 40, sequentieel, onbekende ids ontbreken", a
 test("parseIkeaTijd", () => {
   assert.equal(parseIkeaTijd("20261025T074826Z"), Date.UTC(2026, 9, 25, 7, 48, 26));
   assert.equal(parseIkeaTijd("onzin"), null);
+});
+
+const BMPROJ = `https://byme-ikea-prod.s3.eu-west-1.amazonaws.com/data/homebymeProjects/${UUID}/${UUID}.BMPROJ`;
+
+test("haalProjectbestand: JSON + Last-Modified, zonder token-keten", async () => {
+  stub({ ".BMPROJ": json({ version: 6 }, 200, { "last-modified": "Thu, 12 Nov 2026 12:10:11 GMT" }) });
+  const uit = await haalProjectbestand(BMPROJ);
+  assert.deepEqual(uit.json, { version: 6 });
+  assert.equal(uit.gewijzigdOp, "2026-11-12T12:10:11.000Z");
+  assert.deepEqual(calls, [BMPROJ]);
+});
+
+test("haalProjectbestand: een URL buiten IKEA's bucket wordt niet opgehaald", async () => {
+  stub({});
+  for (const url of [null, "", "http://byme-ikea-prod.s3.eu-west-1.amazonaws.com/x.BMPROJ", "https://example.com/x.BMPROJ", "https://169.254.169.254/latest/x.BMPROJ"]) {
+    await verwachtFout(haalProjectbestand(url), "onverwachte_structuur");
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("haalProjectbestand: 404 → niet_gevonden, geen JSON → onverwachte_structuur", async () => {
+  stub({ ".BMPROJ": new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 }) });
+  await verwachtFout(haalProjectbestand(BMPROJ), "niet_gevonden");
+  stub({ ".BMPROJ": new Response("PK\u0003\u0004", { status: 200 }) });
+  await verwachtFout(haalProjectbestand(BMPROJ), "onverwachte_structuur");
 });
