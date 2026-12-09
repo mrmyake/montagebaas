@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useRef, useState } from "react";
 import { updateLead } from "./actions";
+import { LEAD_STATUS_LABELS as STATUS_LABELS } from "@/lib/lead-labels";
 import {
   LEAD_STATUSSEN,
   LEAD_STATUSSEN_MET_BEDRAG_VERPLICHT,
@@ -11,18 +12,6 @@ import {
 
 // Wachttijd na de laatste toetsaanslag voordat tekst- en bedragvelden opslaan.
 const AUTOSAVE_VERTRAGING_MS = 800;
-
-const STATUS_LABELS: Record<LeadStatus, string> = {
-  nieuw: "Nieuw",
-  contact_gelegd: "Contact gelegd",
-  offerte_verstuurd: "Offerte verstuurd",
-  wacht_op_klant: "Wacht op klant",
-  gewonnen: "Gewonnen",
-  uitgevoerd: "Uitgevoerd",
-  verloren: "Verloren",
-  geen_reactie: "Geen reactie",
-  niet_passend: "Niet passend",
-};
 
 export function LeadRowForm({
   aanvraagId,

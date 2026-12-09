@@ -9,11 +9,12 @@ import { verwerkTekening } from "@/lib/tekening-verwerker";
 import type { PlannerSnapshotInsert, PlannerStatus } from "@/lib/db.types";
 import { PLANNER_FOUT_UITLEG, PlannerFout, naarPlannerFout } from "./fouten.ts";
 import { leesOntwerp, type GelezenOntwerp } from "./lees.ts";
+import { bewaarPlattegrond } from "./plattegrond-opslag.ts";
 
 /**
  * Verwerkt een aanvraag via planner-link NA de lead-capture (zelfde patroon als
  * tekening-verwerker.ts): ophalen → schakel 1 (BOM → telling) → schakel 2
- * (prijs) → snapshot → lead bijwerken → Ads → mails. Draait via `after()`.
+ * (prijs) → snapshot → lead bijwerken → Ads → mails → plattegrond. Draait via `after()`.
  *
  * Nooit een lead kwijt: de aanvraag staat al in de database. Mislukt het
  * ophalen, dan krijgt de lead de foutstatus, de klant de normale bevestiging
@@ -192,4 +193,8 @@ export async function verwerkPlannerLink(a: PlannerAanvraag): Promise<void> {
       aanvraagId: a.aanvraagId,
     }),
   ]);
+
+  // 6. Plattegrond voor de keukenkaart in /admin/keukens. Als laatste, zodat een
+  // trage S3 de mails niet ophoudt; gooit nooit.
+  if (o) await bewaarPlattegrond(a.uuid, o.project.bmProjURL);
 }
