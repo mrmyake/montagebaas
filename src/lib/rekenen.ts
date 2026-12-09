@@ -71,6 +71,10 @@ export interface Tarieven {
     minimum_dagen?: number; // Compleet
     montageklaar_min_dagen?: number; // Montageklaar = Compleet − dit
     prijs_eindigt_op?: number[]; // incl. btw naar boven afronden op een bedrag dat hierop eindigt
+    // Plafond incl. btw per aantal offertedagen (sleutel = dagen als tekst, bv. "4"),
+    // voor psychologische drempels: { "4": 2975 } houdt 4 dagen onder € 3.000.
+    // Alleen als het plafond lager is dan de berekende prijs.
+    prijs_plafond?: Record<string, number>;
   };
   minuten: Record<string, { tijd: number; asm: number }>;
   // Losse posten incl. btw, buiten de dagen om (dagenmodel).
@@ -193,6 +197,17 @@ export function rondPrijsAf(bedrag: number, eindes: number[]): number {
 }
 
 /**
+ * Pakketprijs incl. btw voor een aantal offertedagen: (dagen × dagtarief + voorrij)
+ * × (1 + btw), naar boven afgerond op 25/75/95, en daarna hooguit het plafond
+ * voor dat aantal dagen (basis.prijs_plafond). Eén formule voor Schakel 2 én de site.
+ */
+export function pakketPrijsIncl(dagen: number, b: Tarieven["basis"]): number {
+  const berekend = rondPrijsAf((dagen * b.dagtarief_excl + b.voorrij_excl) * (1 + b.btw), b.prijs_eindigt_op ?? [25, 75, 95]);
+  const plafond = b.prijs_plafond?.[String(dagen)];
+  return plafond !== undefined && plafond < berekend ? plafond : berekend;
+}
+
+/**
  * Van geschatte echte werkdagen naar offertedagen: buffer erbij, naar boven op een
  * halve dag, maar nooit verder dan de eerstvolgende hele dag; met een minimum.
  * 3,0 → 3,5 · 3,3 → 4 · 3,6 → 4 (afgetopt) · 2,2 → 3.
@@ -207,21 +222,40 @@ export function offerteDagen(echteDagen: number, buffer: number, minimum: number
  * offertedagen (buffer, afronding) → prijs, afgerond op een bedrag eindigend op
  * 25/75/95. Montageklaar = Compleet − een vast aantal dagen.
  */
+function pakketVoorDagen(dagen: number, b: Tarieven["basis"]): PakketPrijs {
+  const incl = pakketPrijsIncl(dagen, b);
+  const excl = naarCenten(incl / (1 + b.btw));
+  return { dagen, excl, btw: naarCenten(incl - excl), incl };
+}
+
+/**
+ * Dezelfde prijs met extra offertedagen bovenop beide pakketten (dagenmodel).
+ * Voor de site: bij twijfel over het ontwerp liever hoger tonen dan geen prijs,
+ * zodat de offerte daarna alleen kan meevallen. extraDagen 0 geeft de prijs ongewijzigd terug.
+ */
+export function metMargeDagen(p: PrijsResultaat, extraDagen: number, tar: Tarieven): PrijsResultaat {
+  if (extraDagen <= 0 || tar.basis.vaste_minuten === undefined) return p;
+  const b = tar.basis;
+  const compleet = pakketVoorDagen(p.compleet.dagen + extraDagen, b);
+  const montageklaar = pakketVoorDagen(p.montageklaar.dagen + extraDagen, b);
+  return {
+    ...p,
+    compleet,
+    montageklaar,
+    besparing_incl: naarCenten(compleet.incl - montageklaar.incl),
+    aannames: [...p.aannames, `Marge: +${String(extraDagen).replace(".", ",")} dag(en) bovenop het dagenmodel (twijfel in het ontwerp)`],
+  };
+}
+
 function berekenDagenmodel(t: KeukenTelling, tar: Tarieven): PrijsResultaat {
   const b = tar.basis;
   const minPerDag = b.effectieve_uren_dag * 60;
   const totaal = (b.vaste_minuten ?? 0) + telMinuten(t, tar).totaal;
   const dagenCompleet = offerteDagen(totaal / minPerDag, b.buffer_dagen ?? 0, b.minimum_dagen ?? 0);
   const verschil = b.montageklaar_min_dagen ?? 1;
-  const eindes = b.prijs_eindigt_op ?? [25, 75, 95];
 
-  const pakket = (dagen: number): PakketPrijs => {
-    const incl = rondPrijsAf((dagen * b.dagtarief_excl + b.voorrij_excl) * (1 + b.btw), eindes);
-    const excl = naarCenten(incl / (1 + b.btw));
-    return { dagen, excl, btw: naarCenten(incl - excl), incl };
-  };
-  const compleet = pakket(dagenCompleet);
-  const montageklaar = pakket(dagenCompleet - verschil);
+  const compleet = pakketVoorDagen(dagenCompleet, b);
+  const montageklaar = pakketVoorDagen(dagenCompleet - verschil, b);
   const sloop = tar.toeslagen?.sloop_incl;
   return {
     totaal_minuten: totaal,

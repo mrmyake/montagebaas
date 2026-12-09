@@ -51,7 +51,16 @@ export interface Bon {
   gedempt: boolean;
   /** Wat de klant ziet; null als er geen bedrag staat. Gaat mee als prijs_getoond. */
   getoond: Getoond | null;
+  /** Kleine regel onder het bedrag. */
+  voet: string;
 }
+
+const VOET_STANDAARD = "Incl. btw en reiskosten. Je vaste prijs volgt binnen 24 uur.";
+/** Ook gebruikt in de klantmail (link-prijs-melding.ts), zodat site en mail hetzelfde zeggen. */
+export const VOET_LINK_VAST = "Incl. btw en reiskosten. Vaste prijs voor dit ontwerp.";
+/** Uitleg onder de link-prijs op de site (Intake.tsx) en in de klantmail. */
+export const LINK_VAST_UITLEG =
+  "Dit is je vaste prijs voor dit ontwerp. Pas je het ontwerp nog aan, of heb je extra wensen? Dan krijg je binnen 24 uur een nieuwe prijs.";
 
 const kort = (e: string) => e.replace("€ ", "€");
 const label = <T extends string>(opties: { value: T; label: string }[], v: T | null) => opties.find((o) => o.value === v)?.label ?? "";
@@ -63,7 +72,7 @@ function planning(inv: BonInvoer, vanafStap: number): BonRegel[] {
 }
 
 function leeg(tekst: string, balkPrijs: string): Bon {
-  return { leeg: tekst, regels: [], prijsLabel: "", prijsTekst: "", altTekst: null, balkLabel: "Jouw prijs", balkPrijs, gedempt: true, getoond: null };
+  return { leeg: tekst, regels: [], prijsLabel: "", prijsTekst: "", altTekst: null, balkLabel: "Jouw prijs", balkPrijs, gedempt: true, getoond: null, voet: VOET_STANDAARD };
 }
 
 export function bouwBon(inv: BonInvoer): Bon {
@@ -91,6 +100,7 @@ export function bouwBon(inv: BonInvoer): Bon {
       balkPrijs: getoond ? toonBedrag(getoond) : "vaste prijs binnen 24 uur",
       gedempt: !getoond,
       getoond,
+      voet: getoond ? VOET_LINK_VAST : VOET_STANDAARD,
     };
   }
 
@@ -117,6 +127,7 @@ export function bouwBon(inv: BonInvoer): Bon {
       balkPrijs: toonBedrag(getoond),
       gedempt: false,
       getoond,
+      voet: VOET_STANDAARD,
     };
   }
 
@@ -140,5 +151,6 @@ export function bouwBon(inv: BonInvoer): Bon {
     balkPrijs: getoond ? toonBedrag(getoond) : "volgt binnen 24 uur",
     gedempt: !getoond,
     getoond,
+    voet: VOET_STANDAARD,
   };
 }

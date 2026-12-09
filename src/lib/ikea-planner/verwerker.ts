@@ -2,7 +2,9 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { laadTarieven } from "@/lib/tarieven";
 import { berekenPrijsUitTelling, TELVELDEN, valideerTelling } from "@/lib/rekenen";
 import { stuurNtfy } from "@/lib/ntfy";
-import { stuurLinkKlantBevestiging, stuurPlannerNotificatie, type PlannerNotificatie } from "@/lib/notify";
+import { getoondOpV2, stuurLinkKlantBevestiging, stuurPlannerNotificatie, type PlannerNotificatie } from "@/lib/notify";
+import { klantZagRegel } from "@/lib/link-prijs-melding";
+import { prijsTonenBijLink } from "@/lib/prijs-weergave";
 import { euro } from "@/lib/pricing";
 import { verstuurAdsConversieDirect } from "@/lib/ads-conversies-job";
 import { verwerkTekening } from "@/lib/tekening-verwerker";
@@ -10,6 +12,7 @@ import type { PlannerSnapshotInsert, PlannerStatus } from "@/lib/db.types";
 import { PLANNER_FOUT_UITLEG, PlannerFout, naarPlannerFout } from "./fouten.ts";
 import { leesOntwerp, type GelezenOntwerp } from "./lees.ts";
 import { bewaarPlattegrond } from "./plattegrond-opslag.ts";
+import { werkbladUitTelling } from "./klantweergave.ts";
 
 /**
  * Verwerkt een aanvraag via planner-link NA de lead-capture (zelfde patroon als
@@ -23,11 +26,14 @@ import { bewaarPlattegrond } from "./plattegrond-opslag.ts";
  */
 
 /**
- * Prijs aan de klant tonen bij een link? Uit tot het dagenmodel herzien is
- * (spike-RAPPORT §4b: €320–700 afwijking van verstuurde offertes). Aanzetten
- * vraagt ook een redirect naar /bedankt?a=<id> in TekeningUpload.tsx.
+ * Prijs aan de klant tonen bij een link? Aan sinds december 2026: van 30
+ * link-offertes (okt–dec) kwam het dagenmodel bij 17 exact uit, en de offertes
+ * erboven hadden op één na een uitzondering die prijsTonenBijLink (prijs-weergave.ts)
+ * nu afvangt. Per lezing beslist die check plus het postcodegebied of er
+ * daadwerkelijk een bedrag staat. Geldt alleen voor de nieuwe intake (Intake.tsx);
+ * de oude TekeningUpload toont geen link-prijs.
  */
-export const TOON_PRIJS_BIJ_LINK = false;
+export const TOON_PRIJS_BIJ_LINK = true;
 
 // Resend limiteert een mail (incl. bijlagen) op 40 MB; zelfde grens als tekening-verwerker.
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -128,8 +134,14 @@ export async function verwerkPlannerLink(a: PlannerAanvraag): Promise<void> {
   // net als het tekeningpad. Best-effort; de cron vangt de rest.
   await verstuurAdsConversieDirect(a.aanvraagId);
 
-  // 5. Notificaties.
+  // 5. Notificaties. Wat de klant op de site zag (prijs_getoond_*, gezet door
+  // /api/offerte-link, inclusief eventuele marge-dag) is leidend voor alle drie:
+  // de klantmail noemt alleen dat bedrag, Ilja ziet het naast schakel 2.
   const r = gelezen?.resultaat;
+  const getoond = await getoondOpV2(a.aanvraagId);
+  // Marge-dagen ter info voor Ilja, uit de huidige lezing (zelfde check als de site).
+  const marge = getoond?.band && r ? prijsTonenBijLink(r.telling, werkbladUitTelling(r.telling) ?? "geen") : undefined;
+  const zag = klantZagRegel(getoond, marge?.ok ? marge : undefined);
   const toeslag = r?.werkblad === "laminaat_op_locatie" ? werkbladZagen : 0;
   const telling = r
     ? Object.fromEntries(TELVELDEN.map((k) => [k, r.telling[k] as number]).filter(([, v]) => v))
@@ -162,6 +174,8 @@ export async function verwerkPlannerLink(a: PlannerAanvraag): Promise<void> {
           toeslag,
         }
       : undefined,
+    getoond,
+    marge: marge?.ok ? marge : undefined,
     telling,
     aannames: r?.telling.aannames,
     artikelen: r?.artikelen,
@@ -171,13 +185,14 @@ export async function verwerkPlannerLink(a: PlannerAanvraag): Promise<void> {
     stuurNtfy({
       title: fout ? `Planner-link NIET leesbaar (${status}): ${a.klant.naam}` : `Planner-link uitgelezen: ${a.klant.naam}`,
       body: fout
-        ? `Lead ${a.aanvraagId}\n${PLANNER_FOUT_UITLEG[fout.categorie]}\n${a.genormaliseerdeUrl}\nKlant is om de PDF gevraagd.`
+        ? `Lead ${a.aanvraagId}\n${PLANNER_FOUT_UITLEG[fout.categorie]}\n${a.genormaliseerdeUrl}\n${zag}\n${getoond?.band ? "Klant heeft de vaste prijs, geen PDF-vraag." : "Klant is om de PDF gevraagd."}`
         : `Lead ${a.aanvraagId}\n${o?.projectNaam ?? ""} (opgeslagen ${o?.datumOpgeslagen?.slice(0, 10) ?? "?"})\n` +
           `${r?.artikelen.length ?? 0} artikelregels\n` +
+          `${zag}\n` +
           (prijs
-            ? `Montageklaar ${euro(prijs.montageklaar.incl + toeslag)} / Compleet ${euro(prijs.compleet.incl + toeslag)}` +
-              `${toeslag ? ` (incl. €${toeslag} toeslag laminaat zagen)` : ""}\nDagenmodel 2026-10, indicatie. Controleer altijd. Niet aan de klant getoond.`
-            : "Geen prijs (tarieven niet geladen)"),
+            ? `Schakel 2 zonder marge: Montageklaar ${euro(prijs.montageklaar.incl + toeslag)} / Compleet ${euro(prijs.compleet.incl + toeslag)}` +
+              `${toeslag ? ` (incl. €${toeslag} toeslag laminaat zagen)` : ""}`
+            : "Geen schakel 2-prijs (tarieven niet geladen)"),
       tags: fout ? "house,warning" : "house,link",
       priority: "high",
     }),
@@ -186,8 +201,8 @@ export async function verwerkPlannerLink(a: PlannerAanvraag): Promise<void> {
       naam: a.klant.naam,
       email: a.klant.email,
       plannerStatus: status,
-      prijs: TOON_PRIJS_BIJ_LINK && min && max ? { min, max } : undefined,
-      aanvraagId: a.aanvraagId,
+      // Alleen wat de klant op de nieuwe site zag; oude intake (null) krijgt geen bedrag.
+      getoond,
     }),
   ]);
 

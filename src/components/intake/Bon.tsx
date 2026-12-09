@@ -26,7 +26,7 @@ export function Bon({ bon, merknaam, telefoon }: { bon: BonModel; merknaam: stri
                 {bon.prijsTekst}
               </p>
               {bon.altTekst && <p className="mt-1.5 text-v2-muted">{bon.altTekst}</p>}
-              <p className="mt-2 text-v2-muted">Incl. btw en reiskosten. Je vaste prijs volgt binnen 24 uur.</p>
+              <p className="mt-2 text-v2-muted">{bon.voet}</p>
             </>
           )}
         </div>

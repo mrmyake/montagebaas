@@ -10,7 +10,7 @@ import { stuurStapEenmalig, stuurTrechterEvent } from "@/lib/ga-events";
 import { verstuurVragenAanvraag } from "@/components/intake/actions";
 import { CONSENT_CHANGED_EVENT, bewaarConsentKeuze, huidigeConsentKeuze, type ConsentBron } from "@/lib/consent";
 import { parsePlannerLink } from "@/lib/ikea-planner/link";
-import { bouwBon, type Route } from "@/lib/intake/bon";
+import { bouwBon, LINK_VAST_UITLEG, type Route } from "@/lib/intake/bon";
 import {
   GROOTTE_OPTIES,
   KLUS_OPTIES,
@@ -24,6 +24,7 @@ import {
   type Periode,
 } from "@/lib/intake/velden";
 import {
+  binnenPrijsgebied,
   extraOpties,
   euro,
   extraLabel,
@@ -119,6 +120,9 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
   const stappen = ontwerp ? STAPPEN_ONTWERP : STAPPEN_VRAGEN;
   const laatste = stappen.length;
   const link = parsePlannerLink(plannerTekst);
+  // Link-prijs alleen binnen het prijsgebied; verder weg volgt de prijs binnen 24 uur.
+  const buitenPrijsgebied = !binnenPrijsgebied(postcode);
+  const linkPrijs: LinkPrijzen | null = buitenPrijsgebied ? null : (gelezen?.prijzen ?? null);
 
   const bon = useMemo(
     () =>
@@ -126,7 +130,7 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
         bron,
         route,
         stap,
-        link: gelezen ? { bon: gelezen.bon, prijzen: gelezen.prijzen } : null,
+        link: gelezen ? { bon: gelezen.bon, prijzen: linkPrijs } : null,
         aantalBestanden: bestanden.length,
         pakket,
         demontage,
@@ -136,7 +140,7 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
         extras,
         periode,
       }),
-    [bron, route, stap, gelezen, bestanden.length, pakket, demontage, klus, grootte, opstelling, extras, periode]
+    [bron, route, stap, gelezen, linkPrijs, bestanden.length, pakket, demontage, klus, grootte, opstelling, extras, periode]
   );
 
   const contactGeldig = isGeldigeNaam(naam) && isGeldigeTelefoon(telefoonNr) && isGeldigeEmail(email);
@@ -370,13 +374,13 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
   const toonRoutes = stap === 1;
   const pakketPrijs = (p: Pakket): string | null => {
     if (route === "link") {
-      const pr: LinkPrijzen | null = gelezen?.prijzen ?? null;
+      const pr: LinkPrijzen | null = linkPrijs;
       return pr ? euro(pr[p] + pr.werkbladZagen) : null;
     }
     return grootte ? toonBedrag(ontwerpBand(bron, grootte, p, false)) : null;
   };
   // Link zonder bedrag (TOON_PRIJS_BIJ_LINK uit): ook demontage zonder bedrag.
-  const demontageLabel = route === "link" && !gelezen?.prijzen ? undefined : `+ ${euro(bron.demontage)}`;
+  const demontageLabel = route === "link" && !linkPrijs ? undefined : `+ ${euro(bron.demontage)}`;
 
   return (
     <section id="offerte" className="mx-auto flex max-w-[1240px] flex-wrap items-start gap-[clamp(24px,4vw,48px)] px-4 pb-[clamp(40px,6vw,72px)] pt-5 sm:px-[clamp(16px,4vw,40px)] sm:pt-[clamp(28px,5vw,64px)]">
@@ -663,9 +667,11 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
                   />
                 </div>
                 <p className="mt-3 text-[14.5px] text-v2-muted">
-                  {route === "link" && !gelezen?.prijzen
+                  {route === "link" && !linkPrijs
                     ? "Je vaste prijs volgt binnen 24 uur. We checken je ontwerp en bestelling eerst."
-                    : "Klopt er iets niet, of pas je je ontwerp nog aan? Geen probleem: we checken alles voor je vaste prijs."}
+                    : route === "link"
+                      ? LINK_VAST_UITLEG
+                      : "Klopt er iets niet, of pas je je ontwerp nog aan? Geen probleem: we checken alles voor je vaste prijs."}
                 </p>
               </div>
             )}
@@ -739,6 +745,9 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
                 <p id="postcode-fout" className="mt-1.5 text-[14px] font-semibold text-[#8A2414] empty:hidden">
                   {postcodeGeraakt && !isGeldigePostcode(postcode) ? "Vul een geldige postcode in, bijvoorbeeld 1234 AB." : ""}
                 </p>
+                {route === "link" && gelezen?.prijzen && buitenPrijsgebied && (
+                  <p className="mt-1.5 text-[14px] text-v2-muted">Je woont buiten ons vaste gebied. Je vaste prijs, inclusief reistijd, volgt binnen 24 uur.</p>
+                )}
                 <p className="mb-2.5 mt-5 text-[14px] font-bold sm:text-[15px]">Wanneer moet de keuken erin staan?</p>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))] sm:gap-2.5">
                   {PERIODE_OPTIES.map((o) => (

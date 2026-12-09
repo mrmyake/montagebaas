@@ -5,6 +5,7 @@ import type { Invoermethode, PlannerStatus } from "@/lib/db.types";
 import { PLANNER_FOUT_UITLEG } from "@/lib/ikea-planner/fouten";
 import { herinneringTekst, type KlusZonderDagen } from "@/lib/werkelijke-dagen";
 import { supabaseAdmin } from "@/lib/supabase";
+import { klantZagRegel, linkKlantPrijs, type OpSiteGetoond } from "@/lib/link-prijs-melding";
 
 /**
  * Stuurt een lead-notificatie per e-mail via Resend (https://resend.com).
@@ -378,7 +379,7 @@ export async function stuurTekeningIndicatieNotificatie(
  * mail mag dan geen ander bedrag noemen: de band, of geen bedrag. null = geen
  * v2-aanvraag (of niet te lezen), dan geldt de oude mail.
  */
-async function getoondOpV2(aanvraagId: string | undefined): Promise<{ band: { min: number; max: number } | null } | null> {
+export async function getoondOpV2(aanvraagId: string | undefined): Promise<OpSiteGetoond> {
   if (!aanvraagId) return null;
   try {
     const { data } = await supabaseAdmin()
@@ -392,7 +393,7 @@ async function getoondOpV2(aanvraagId: string | undefined): Promise<{ band: { mi
     return { band: laag !== null && hoog !== null ? { min: laag, max: hoog } : null };
   } catch (err) {
     console.error("[lead] site_versie ophalen mislukt, mail zonder bedrag:", err);
-    return { band: null }; // bij twijfel geen bedrag: nooit een ander bedrag dan op het scherm
+    return { band: null, onbekend: true }; // bij twijfel geen bedrag: nooit een ander bedrag dan op het scherm
   }
 }
 
@@ -568,17 +569,19 @@ export interface PlannerNotificatie {
     compleet: PakketRegel;
     toeslag: number; // al inbegrepen in de bedragen hierboven (laminaat op locatie zagen)
   };
+  /** Wat de klant op de site zag (prijs_getoond_*), en de marge-dagen daarin als die bekend zijn. */
+  getoond?: OpSiteGetoond;
+  marge?: { extraDagen: number; redenen: string[] };
   telling?: Record<string, number>; // alleen de velden ≠ 0
   aannames?: string[];
   artikelen?: { aantal: number; artikelnummer: string; naam: string; omschrijving: string }[];
 }
 
-const KALIBRATIE_WAARSCHUWING = "Dagenmodel 2026-10, indicatie. Controleer altijd.";
-
 /**
  * Notificatie aan de eigenaar voor een aanvraag via planner-link: methode, de
- * klikbare link, de status, en bij succes de telling + berekende prijs (niet
- * aan de klant getoond). Bij een fout duidelijk waarom de link niet te lezen was.
+ * klikbare link, de status, of de klant een bedrag zag (en welk), en bij succes
+ * de telling + de kale schakel 2-uitkomst. Bij een fout duidelijk waarom de link
+ * niet te lezen was.
  */
 export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promise<void> {
   const to = process.env.LEAD_NOTIFY_TO;
@@ -599,6 +602,7 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
 
   const o = input.ontwerp;
   const p = input.prijs;
+  const zag = klantZagRegel(input.getoond ?? null, input.marge);
   const toeslagZin = p?.toeslag
     ? `Inclusief €${p.toeslag} toeslag laminaat werkblad op locatie zagen (halve dag).`
     : "";
@@ -610,6 +614,7 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
       ${rij("Methode", "link")}
       ${rij("Planner-link", plannerLinkHtml(input.planner))}
       ${rij("Status", plannerStatusHtml(input.planner))}
+      ${rij("Klant zag", esc(zag))}
       ${rij("Naam", esc(input.naam))}
       ${rij("Telefoon", esc(input.telefoon))}
       ${rij("E-mail", esc(input.email))}
@@ -631,7 +636,7 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
              <div style="font-size:14px">Montageklaar (${p.montageklaar.dagen} d): <strong>${euro(p.montageklaar.incl)}</strong></div>
              <div style="font-size:14px">Compleet (${p.compleet.dagen} d): <strong>${euro(p.compleet.incl)}</strong></div>
              ${toeslagZin ? `<div style="font-size:13px;margin-top:6px">${toeslagZin}</div>` : ""}
-             <div style="font-size:13px;margin-top:6px;color:#b3261e"><strong>${KALIBRATIE_WAARSCHUWING}</strong> Niet aan de klant getoond.</div>
+             <div style="font-size:13px;margin-top:6px;color:#6b7178">Schakel 2 zonder marge, ter controle. Wat de klant zag staat hierboven.</div>
            </div>`
         : ""
     }
@@ -646,7 +651,9 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
       ${(input.artikelen ?? []).map((a) => `<tr><td style="padding:1px 8px 1px 0;text-align:right">${a.aantal}×</td><td style="padding:1px 8px 1px 0">${a.artikelnummer}</td><td>${esc(`${a.naam} ${a.omschrijving}`)}</td></tr>`).join("")}
     </table>`
     : `<p style="margin:0">${
-        input.planner.status === "niet_gevonden"
+        input.getoond?.band
+          ? "De klant zag op de site al een vaste prijs (zie hierboven) en kreeg die ook in de bevestiging, zonder vraag om de PDF. Herlezing mislukt; check de snapshot van het invullen."
+          : input.planner.status === "niet_gevonden"
           ? "De klant is in de bevestigingsmail gevraagd of het ontwerp is opgeslagen en gedeeld, en om een nieuwe deellink of de PDF met artikellijst."
           : "De klant heeft de normale bevestiging gekregen, met de vraag de PDF (artikellijst) te sturen."
       } Geen telling of prijs.</p>`;
@@ -656,6 +663,7 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
   const text = [
     `${ok ? "Aanvraag via IKEA planner-link" : "Planner-link NIET uit te lezen"} (lead ${input.aanvraagId})`,
     ...plannerTekstRegels("link", input.planner),
+    zag,
     `Naam: ${input.naam}`,
     `Telefoon: ${input.telefoon}`,
     `E-mail: ${input.email}`,
@@ -669,7 +677,7 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
                 `Montageklaar (${p.montageklaar.dagen} d): ${euro(p.montageklaar.incl)}`,
                 `Compleet (${p.compleet.dagen} d): ${euro(p.compleet.incl)}`,
                 ...(toeslagZin ? [toeslagZin] : []),
-                `${KALIBRATIE_WAARSCHUWING} Niet aan de klant getoond.`,
+                "Schakel 2 zonder marge, ter controle.",
               ]
             : []),
           "",
@@ -683,7 +691,9 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
           ...(input.artikelen ?? []).map((a) => `${a.aantal}× ${a.artikelnummer} ${a.naam} ${a.omschrijving}`),
         ]
       : [
-          input.planner.status === "niet_gevonden"
+          input.getoond?.band
+            ? "Klant zag al een vaste prijs en kreeg die in de bevestiging (geen PDF-vraag). Herlezing mislukt; check de snapshot van het invullen."
+            : input.planner.status === "niet_gevonden"
             ? "Klant is gevraagd of het ontwerp is opgeslagen en gedeeld (nieuwe deellink of PDF)."
             : "Klant is gevraagd de PDF (artikellijst) te sturen.",
         ]),
@@ -707,15 +717,18 @@ export async function stuurPlannerNotificatie(input: PlannerNotificatie): Promis
  * Bevestiging naar de klant voor een aanvraag via planner-link. Nooit een
  * technische foutmelding: bij een onleesbare link de normale bevestiging plus
  * een vriendelijke vraag om de PDF, of (niet_gevonden) of het ontwerp is
- * opgeslagen en gedeeld. `prijs` alleen als TOON_PRIJS_BIJ_LINK aan staat.
+ * opgeslagen en gedeeld.
+ *
+ * Bedrag: alleen wat de klant op de nieuwe site zag (`getoond`, uit
+ * prijs_getoond_* via getoondOpV2). Dan zegt de mail hetzelfde als de site:
+ * vaste prijs voor dit ontwerp. De oude intake toont bij een link geen prijs,
+ * dus mailt er ook geen (getoond null).
  */
 export async function stuurLinkKlantBevestiging(klant: {
   naam: string;
   email: string;
   plannerStatus: PlannerStatus;
-  prijs?: { min: number; max: number };
-  /** v2: het bedrag komt uit prijs_getoond_* (wat de klant zag), niet uit `prijs`. */
-  aanvraagId?: string;
+  getoond: OpSiteGetoond;
 }): Promise<void> {
   const from = afzender();
   const replyTo = huidigMerk().replyTo ?? process.env.LEAD_NOTIFY_TO ?? site.email;
@@ -723,21 +736,23 @@ export async function stuurLinkKlantBevestiging(klant: {
 
   const voornaam = esc(klant.naam.split(/\s+/)[0] || klant.naam);
   const s = klant.plannerStatus;
-  // v2: alleen een bedrag als de klant er een zag (TOON_PRIJS_BIJ_LINK); v1: zoals voorheen.
-  const v2 = await getoondOpV2(klant.aanvraagId);
-  const prijs = v2 ? (v2.band ?? undefined) : klant.prijs;
-  const prijsLabel = v2 ? "Je indicatie" : "Indicatie op basis van je ontwerp";
+  const prijs = linkKlantPrijs(klant.getoond);
+  const vast = prijs.soort === "vast" ? prijs : null;
   const pdfWa = whatsappUrl(`${site.whatsappGroet}, hier is de artikellijst (PDF) van mijn IKEA-keukenontwerp.`);
 
   const inleiding =
-    s === "ok"
+    s === "ok" || vast
       ? "We hebben je IKEA-ontwerp goed ontvangen en kunnen inlezen."
       : "We hebben je aanvraag en de link naar je IKEA-ontwerp goed ontvangen.";
 
+  // Zag de klant al een vaste prijs, dan is het ontwerp gelezen (bij het invullen);
+  // een latere herlezing die mislukt is dan iets voor ons, geen vraag aan de klant.
+  const verzoek: "geen" | "niet_gevonden" | "pdf" = s === "ok" || vast ? "geen" : s === "niet_gevonden" ? "niet_gevonden" : "pdf";
+
   const verzoekHtml =
-    s === "ok"
+    verzoek === "geen"
       ? ""
-      : s === "niet_gevonden"
+      : verzoek === "niet_gevonden"
         ? `<div style="margin:0 0 16px;padding:14px 16px;background:#fbf7ee;border:1px solid #ece3cf;border-radius:12px">
              <p style="margin:0 0 6px;font-weight:600">Kun je even checken of je ontwerp is opgeslagen en gedeeld?</p>
              <p style="margin:0;font-size:14px;line-height:1.5;color:#3a3f47">We konden je ontwerp via deze link nog niet openen. Sla het ontwerp op in de IKEA Keukenplanner, kies <strong>Delen → Link kopiëren</strong> en stuur ons die nieuwe link. Of stuur de <strong>PDF met de artikellijst</strong>. Reageer gewoon op deze mail of <a href="${pdfWa}" style="color:#1a1c20;font-weight:600">stuur het via WhatsApp</a>.</p>
@@ -747,12 +762,13 @@ export async function stuurLinkKlantBevestiging(klant: {
              <p style="margin:0;font-size:14px;line-height:1.5;color:#3a3f47">Exporteer in de IKEA Keukenplanner de <strong>PDF met de artikellijst</strong> en stuur die mee, dan maken we je prijs op de euro nauwkeurig. Reageer op deze mail of <a href="${pdfWa}" style="color:#1a1c20;font-weight:600">stuur 'm via WhatsApp</a>.</p>
            </div>`;
 
-  const prijsHtml = prijs
+  const prijsHtml = vast
     ? `<div style="margin:0 0 12px;padding:14px 16px;background:#f4f1ea;border-radius:12px">
-         <div style="font-size:13px;color:#6b7178">${prijsLabel}</div>
-         <div style="font-size:22px;font-weight:700;margin-top:2px">${bedrag(prijs.min, prijs.max)}</div>
-       </div>${v2 ? `
-       <p style="margin:0 0 16px;color:#6b7178;font-size:13px;line-height:1.5">Dit is de indicatie die je op de site zag.</p>` : ""}`
+         <div style="font-size:13px;color:#6b7178">${vast.label}</div>
+         <div style="font-size:22px;font-weight:700;margin-top:2px">${vast.bedrag}</div>
+         <div style="font-size:13px;color:#6b7178;margin-top:2px">${vast.voet}</div>
+       </div>
+       <p style="margin:0 0 16px;color:#3a3f47;font-size:14px;line-height:1.5">${vast.uitleg}</p>`
     : "";
 
   const html = `
@@ -760,7 +776,7 @@ export async function stuurLinkKlantBevestiging(klant: {
       <h2 style="margin:0 0 12px">Ontwerp ontvangen, ${voornaam} ✅</h2>
       <p style="margin:0 0 16px;color:#3a3f47;line-height:1.5">${inleiding}</p>
       ${prijsHtml}
-      <p style="margin:0 0 16px;color:#1a1c20;line-height:1.6">We nemen <strong>binnen 24 uur</strong> contact met je op voor je exacte vaste prijs op maat.</p>
+      <p style="margin:0 0 16px;color:#1a1c20;line-height:1.6">${prijs.belofte.replace("binnen 24 uur", "<strong>binnen 24 uur</strong>")}</p>
       ${verzoekHtml}
       <p style="margin:0 0 8px;line-height:1.6">
         Liever direct contact? Bel <a href="${site.telefoonLink}" style="color:#1a1c20;font-weight:600">${site.telefoonWeergave}</a>
@@ -773,11 +789,13 @@ export async function stuurLinkKlantBevestiging(klant: {
     `Ontwerp ontvangen, ${klant.naam.split(/\s+/)[0] || klant.naam}!`,
     "",
     inleiding,
-    prijs ? `${prijsLabel}: ${bedrag(prijs.min, prijs.max)}${v2 ? ". Dit is de indicatie die je op de site zag." : ""}` : "",
-    "We nemen binnen 24 uur contact met je op voor je exacte vaste prijs op maat.",
-    s === "ok"
+    vast ? `${vast.label}: ${vast.bedrag}` : "",
+    vast ? vast.voet : "",
+    vast ? vast.uitleg : "",
+    prijs.belofte,
+    verzoek === "geen"
       ? ""
-      : s === "niet_gevonden"
+      : verzoek === "niet_gevonden"
         ? "Kun je even checken of je ontwerp is opgeslagen en gedeeld? We konden het via deze link nog niet openen. Sla het op in de IKEA Keukenplanner, kies Delen → Link kopiëren en stuur ons die nieuwe link, of stuur de PDF met de artikellijst. Reageer op deze mail of app ons via WhatsApp."
         : "Wil je ons ook de artikellijst sturen? Exporteer in de IKEA Keukenplanner de PDF met de artikellijst en stuur die mee door op deze mail te reageren of via WhatsApp.",
     "",
@@ -793,7 +811,11 @@ export async function stuurLinkKlantBevestiging(klant: {
       from,
       to: [klant.email],
       reply_to: replyTo,
-      subject: s === "ok" ? "Ontwerp ontvangen — je vaste prijs volgt binnen 24 uur" : "Aanvraag ontvangen — nog één vraag over je ontwerp",
+      subject: vast
+        ? vast.onderwerp
+        : s === "ok"
+          ? "Ontwerp ontvangen — je vaste prijs volgt binnen 24 uur"
+          : "Aanvraag ontvangen — nog één vraag over je ontwerp",
       html,
       text,
     },

@@ -4,13 +4,13 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { rateLimit } from "@/lib/rate-limit";
 import { binnenLimiet, honeypotGevuld } from "@/lib/aanvraag-intake";
 import { laadTarieven } from "@/lib/tarieven";
-import { berekenPrijsUitTelling, valideerTelling } from "@/lib/rekenen";
+import { berekenPrijsUitTelling, metMargeDagen, valideerTelling } from "@/lib/rekenen";
 import { parsePlannerLink } from "@/lib/ikea-planner/link";
 import { leesOntwerp, type GelezenOntwerp } from "@/lib/ikea-planner/lees";
 import { PlannerFout, naarPlannerFout, type PlannerFoutCategorie } from "@/lib/ikea-planner/fouten";
 import { klantweergave } from "@/lib/ikea-planner/klantweergave";
 import { TOON_PRIJS_BIJ_LINK } from "@/lib/ikea-planner/verwerker";
-import { linkPrijzen, prijsbronUitTarieven, type LinkPrijzen } from "@/lib/prijs-weergave";
+import { linkPrijzen, prijsTonenBijLink, prijsbronUitTarieven, type LinkPrijzen } from "@/lib/prijs-weergave";
 import type { PlannerSnapshotInsert } from "@/lib/db.types";
 
 /**
@@ -118,11 +118,13 @@ export async function POST(req: Request) {
   // Schakel 2 alleen als er een bedrag getoond mag worden.
   let prijzen: LinkPrijzen | null = null;
   let tarievenId: string | null = null;
-  if (gelezen && TOON_PRIJS_BIJ_LINK) {
+  // prijsTonenBijLink: geen prijs bij een onvolledige lezing of maatwerkblad, anders eventueel met marge in dagen.
+  const tonen = gelezen ? prijsTonenBijLink(gelezen.resultaat.telling, gelezen.resultaat.werkblad) : null;
+  if (gelezen && TOON_PRIJS_BIJ_LINK && tonen?.ok) {
     try {
       const { id, tarieven } = await laadTarieven(null);
       tarievenId = id;
-      prijzen = linkPrijzen(prijsbronUitTarieven(id, tarieven), berekenPrijsUitTelling(gelezen.resultaat.telling, tarieven), gelezen.resultaat.werkblad, true);
+      prijzen = linkPrijzen(prijsbronUitTarieven(id, tarieven), metMargeDagen(berekenPrijsUitTelling(gelezen.resultaat.telling, tarieven), tonen.extraDagen, tarieven), gelezen.resultaat.werkblad, true);
     } catch (e) {
       console.error("[ontwerp-lezen] tarieven/prijs mislukt:", e);
     }
