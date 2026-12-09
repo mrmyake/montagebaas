@@ -1,4 +1,4 @@
--- 0021_tarieven_dagtarief_610.sql
+-- 0022_tarieven_dagtarief_610.sql
 -- Nieuwe tarievenset 'Dagenmodel 2026-12': zelfde dagenmodel als 0017, met:
 --   dagtarief € 560 → € 610 excl. btw (+ € 50 per dag);
 --   prijsplafond: 4 offertedagen hooguit € 2.975 incl. btw (onder de € 3.000-drempel,

@@ -29,7 +29,7 @@ export const TARIEVEN_DAGENMODEL: Tarieven = {
   },
 };
 
-// Gelijk aan 'Dagenmodel 2026-12' (0021_tarieven_dagtarief_610.sql): dagtarief € 610,
+// Gelijk aan 'Dagenmodel 2026-12' (0022_tarieven_dagtarief_610.sql): dagtarief € 610,
 // 4 dagen afgetopt op € 2.975.
 export const TARIEVEN_DAGENMODEL_610: Tarieven = {
   ...TARIEVEN_DAGENMODEL,

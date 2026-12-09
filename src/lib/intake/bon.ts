@@ -56,7 +56,11 @@ export interface Bon {
 }
 
 const VOET_STANDAARD = "Incl. btw en reiskosten. Je vaste prijs volgt binnen 24 uur.";
-const VOET_LINK_VAST = "Incl. btw en reiskosten. Vaste prijs voor dit ontwerp.";
+/** Ook gebruikt in de klantmail (link-prijs-melding.ts), zodat site en mail hetzelfde zeggen. */
+export const VOET_LINK_VAST = "Incl. btw en reiskosten. Vaste prijs voor dit ontwerp.";
+/** Uitleg onder de link-prijs op de site (Intake.tsx) en in de klantmail. */
+export const LINK_VAST_UITLEG =
+  "Dit is je vaste prijs voor dit ontwerp. Pas je het ontwerp nog aan, of heb je extra wensen? Dan krijg je binnen 24 uur een nieuwe prijs.";
 
 const kort = (e: string) => e.replace("€ ", "€");
 const label = <T extends string>(opties: { value: T; label: string }[], v: T | null) => opties.find((o) => o.value === v)?.label ?? "";

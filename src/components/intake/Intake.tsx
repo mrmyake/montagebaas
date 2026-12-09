@@ -10,7 +10,7 @@ import { stuurStapEenmalig, stuurTrechterEvent } from "@/lib/ga-events";
 import { verstuurVragenAanvraag } from "@/components/intake/actions";
 import { CONSENT_CHANGED_EVENT, bewaarConsentKeuze, huidigeConsentKeuze, type ConsentBron } from "@/lib/consent";
 import { parsePlannerLink } from "@/lib/ikea-planner/link";
-import { bouwBon, type Route } from "@/lib/intake/bon";
+import { bouwBon, LINK_VAST_UITLEG, type Route } from "@/lib/intake/bon";
 import {
   GROOTTE_OPTIES,
   KLUS_OPTIES,
@@ -670,7 +670,7 @@ export function Intake({ merknaam, telefoon, whatsappUrl, reviewSamenvatting, br
                   {route === "link" && !linkPrijs
                     ? "Je vaste prijs volgt binnen 24 uur. We checken je ontwerp en bestelling eerst."
                     : route === "link"
-                      ? "Dit is je vaste prijs voor dit ontwerp. Pas je het ontwerp nog aan, of heb je extra wensen? Dan krijg je binnen 24 uur een nieuwe prijs."
+                      ? LINK_VAST_UITLEG
                       : "Klopt er iets niet, of pas je je ontwerp nog aan? Geen probleem: we checken alles voor je vaste prijs."}
                 </p>
               </div>
