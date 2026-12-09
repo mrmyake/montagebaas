@@ -6,12 +6,14 @@
  *   2. legal-entity-token  → { token } (leesrecht, 24 uur geldig, niet projectgebonden)
  *   3. /3/projects/<uuid>  + /api/3/projects/<uuid>/metadata/2 (appData.bom)
  *   4. /3/products?ids[]=… voor naam/omschrijving/maat
+ *   5. project.bmProjURL   → .BMPROJ op S3 (plattegrond; los van de token-keten)
  *
  * Ongedocumenteerde API: daarom per call een timeout, hooguit één retry bij een
  * tijdelijke fout, en alles sequentieel (geen parallelle bursts naar IKEA).
  */
 import { createHash } from "node:crypto";
 import { PlannerFout, classificeerHttp, isTijdelijkeStatus } from "./fouten.ts";
+import { isProjectbestandUrl } from "./plattegrond.ts";
 
 const IHP = "https://api.kitchen.planner.ikea.com";
 const BYME = "https://platform.ikea-prod.by.me";
@@ -172,4 +174,32 @@ export async function haalProductenRuw(ids: string[]): Promise<Record<string, un
     }
   }
   return uit;
+}
+
+// ---------------------------------------------------------------------------
+// Projectbestand (.BMPROJ): de ruimte en de plaatsing van elke kast
+// ---------------------------------------------------------------------------
+
+const PROJECTBESTAND_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Haalt het projectbestand op waar `project.bmProjURL` naar wijst (publieke
+ * S3-bucket van HomeByMe, geen token nodig). `gewijzigdOp` is de Last-Modified
+ * van het bestand: het ontwerp zoals het nu is, niet per se zoals bij de telling.
+ */
+export async function haalProjectbestand(url: unknown): Promise<{ json: unknown; gewijzigdOp: string | null }> {
+  if (!isProjectbestandUrl(url)) {
+    throw new PlannerFout("onverwachte_structuur", `projectbestand: onverwachte URL (${String(url).slice(0, 120)})`);
+  }
+  const res = await haal(url, { "user-agent": UA }, "projectbestand");
+  if (Number(res.headers.get("content-length") ?? 0) > PROJECTBESTAND_MAX_BYTES) {
+    throw new PlannerFout("onverwachte_structuur", "projectbestand: groter dan 8 MB");
+  }
+  const raw = await res.text();
+  const lm = Date.parse(res.headers.get("last-modified") ?? "");
+  try {
+    return { json: JSON.parse(raw) as unknown, gewijzigdOp: Number.isNaN(lm) ? null : new Date(lm).toISOString() };
+  } catch {
+    throw new PlannerFout("onverwachte_structuur", `projectbestand: geen JSON (${raw.slice(0, 100)})`);
+  }
 }
